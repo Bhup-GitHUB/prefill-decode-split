@@ -15,6 +15,7 @@ const usage = `usage: pds <command> [flags]
   up         start the reader and the writer
   run        send one request through both
   sweep      compare the split with the writer working alone
+  stall      measure what a big prompt does to someone else's answer
   breakeven  tokens needed to pay back the move`
 
 func main() {
@@ -29,6 +30,7 @@ func main() {
 		"up":        up,
 		"run":       run,
 		"sweep":     sweep,
+		"stall":     stall,
 		"breakeven": breakeven,
 	}
 	command, ok := commands[os.Args[1]]
