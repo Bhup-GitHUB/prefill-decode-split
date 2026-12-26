@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const maxReread = 8
+
 type client struct {
 	name string
 	url  string
@@ -146,8 +148,14 @@ func (c client) firstToken(ctx context.Context, prompt []int) (time.Duration, in
 }
 
 func (c client) firstTokenFromCache(ctx context.Context, prompt []int) (time.Duration, error) {
-	first, _, err := c.firstToken(ctx, prompt)
-	return first, err
+	first, read, err := c.firstToken(ctx, prompt)
+	if err != nil {
+		return 0, err
+	}
+	if read > maxReread {
+		return 0, fmt.Errorf("the handover did not work, the writer read %d of %d prompt tokens again; check that both servers use the same model, context and cache types", read, len(prompt))
+	}
+	return first, nil
 }
 
 func (c client) prompt(ctx context.Context, length int) ([]int, error) {
