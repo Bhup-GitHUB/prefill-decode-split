@@ -29,6 +29,7 @@ func run(ctx context.Context, args []string) error {
 	o.reader.name, o.writer.name = "reader", "writer"
 	placeFlags(flags, &o)
 	length := flags.Int("prompt-tokens", 4000, "prompt length")
+	link := flags.Float64("link", 0, "link speed in Gb/s, 0 for no limit")
 	flags.Parse(args)
 
 	reader, writer := newClient(o.reader), newClient(o.writer)
@@ -40,7 +41,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if s, err = handOver(ctx, writer, o.dir, prompt, s); err != nil {
+	if s, err = handOver(ctx, writer, o.dir, prompt, *link, s); err != nil {
 		return err
 	}
 
@@ -76,7 +77,7 @@ func readAndSave(ctx context.Context, reader client, prompt []int) (steps, error
 	return s, nil
 }
 
-func handOver(ctx context.Context, writer client, dir string, prompt []int, s steps) (steps, error) {
+func handOver(ctx context.Context, writer client, dir string, prompt []int, gbps float64, s steps) (steps, error) {
 	if _, err := writer.slot(ctx, "erase", ""); err != nil {
 		return s, err
 	}
@@ -85,7 +86,7 @@ func handOver(ctx context.Context, writer client, dir string, prompt []int, s st
 
 	var err error
 	started := time.Now()
-	if s.bytes, err = move(filepath.Join(dir, "reader", cacheFile), target); err != nil {
+	if s.bytes, err = move(filepath.Join(dir, "reader", cacheFile), target, gbps); err != nil {
 		return s, fmt.Errorf("cannot move the cache, check --dir matches pds up: %w", err)
 	}
 	s.move = time.Since(started)
@@ -100,7 +101,7 @@ func handOver(ctx context.Context, writer client, dir string, prompt []int, s st
 	return s, err
 }
 
-func move(from, to string) (int64, error) {
+func move(from, to string, gbps float64) (int64, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
@@ -110,7 +111,7 @@ func move(from, to string) (int64, error) {
 	received := make(chan error, 1)
 	go func() { received <- receive(listener, to) }()
 
-	sent, err := sendFile(listener.Addr().String(), from)
+	sent, err := sendFile(listener.Addr().String(), from, gbps)
 	if err != nil {
 		return 0, err
 	}
@@ -127,7 +128,7 @@ func move(from, to string) (int64, error) {
 	return sent, nil
 }
 
-func sendFile(addr, path string) (int64, error) {
+func sendFile(addr, path string, gbps float64) (int64, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -137,7 +138,7 @@ func sendFile(addr, path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	sent, err := copyCache(conn, file)
+	sent, err := copyLimited(conn, file, gbps)
 	return sent, errors.Join(err, conn.Close())
 }
 
@@ -155,8 +156,9 @@ func receive(listener net.Listener, path string) error {
 	return errors.Join(err, file.Close())
 }
 
-func copyCache(to io.Writer, from io.Reader) (int64, error) {
+func copyLimited(to io.Writer, from io.Reader, gbps float64) (int64, error) {
 	buf := make([]byte, 128<<10)
+	started := time.Now()
 	var sent int64
 	for {
 		n, err := from.Read(buf)
@@ -165,6 +167,10 @@ func copyCache(to io.Writer, from io.Reader) (int64, error) {
 				return sent, err
 			}
 			sent += int64(n)
+			if gbps > 0 {
+				due := time.Duration(float64(sent*8) / gbps)
+				time.Sleep(due - time.Since(started))
+			}
 		}
 		if err == io.EOF {
 			return sent, nil
