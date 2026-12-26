@@ -42,6 +42,24 @@ This is one run per setup with llama.cpp's default batch size of 2048. The share
   --reader-threads 2 --reader-cpus 5 --writer-threads 2 --writer-cpus a
 ```
 
+## Moving the cache or reading the prompt again
+
+Time to the first token of the answer, median of 3 runs. The reader has 4 threads and the writer has 1, so most of the gap comes from the faster reader.
+
+| Prompt | Writer reads it | Split, 10 Gb/s | Split, 1 Gb/s |
+|---|---|---|---|
+| 1,000 | 10.6 s | 4.5 s | 4.8 s |
+| 4,000 | 63.0 s | 25.1 s | 26.0 s |
+| 16,000 | 586.3 s | 224.7 s | 228.5 s |
+
+At 0.1 Gb/s the split still wins. At 0.01 Gb/s it loses: 4,000 tokens take 129.6 s, against 61.3 s for the writer alone. Every run is in [results/sweep.csv](results/sweep.csv) and [results/slow-links.csv](results/slow-links.csv).
+
+```
+./pds up --model model.gguf --reader-threads 4 --writer-threads 1
+./pds sweep
+./pds sweep --prompt-tokens 1000,4000 --links 0.1,0.01 --out results/slow-links.csv
+```
+
 ## Hardware
 
 A cloud server with 4 vCPUs (2 cores of an Intel Xeon 8488C), 16 GB of memory and no GPU. llama.cpp b13368, Llama 3.2 1B Instruct Q4_K_M.
