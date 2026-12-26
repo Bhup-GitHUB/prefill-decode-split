@@ -14,6 +14,7 @@ const usage = `usage: pds <command> [flags]
 
   up         start the reader and the writer
   run        send one request through both
+  sweep      compare the split with the writer working alone
   breakeven  tokens needed to pay back the move`
 
 func main() {
@@ -27,6 +28,7 @@ func main() {
 	commands := map[string]func(context.Context, []string) error{
 		"up":        up,
 		"run":       run,
+		"sweep":     sweep,
 		"breakeven": breakeven,
 	}
 	command, ok := commands[os.Args[1]]
